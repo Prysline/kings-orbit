@@ -4086,6 +4086,10 @@ void main(){vec2 p=uv;vec3 c=texture(uTex,p).rgb;vec3 b=vec3(0);if(uGlow>.5){for
     K.UniverseCatalog.planets.map(p => [p.id, { ...p, entry: K.SurfaceFiles[p.id] || null }]),
   );
   K.loadPlanet = async function (id) {
+    // A cached launcher can load the new planet scripts without loading globe.js.
+    if (id === 'eden' && !K.SurfaceGlobe && !K.BUNDLED) {
+      await import('./globe.js?v=' + encodeURIComponent(K.BUILD));
+    }
     if (K.Planets[id]) return K.Planets[id];
     const entry = K.SurfaceFiles[id];
     if (!entry) {
