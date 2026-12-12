@@ -190,6 +190,7 @@ layout(location=5) in vec4 i3;
 layout(location=6) in vec4 iColor;
 layout(location=7) in vec4 iProps;
 uniform mat4 uVP;uniform float uShadow;uniform vec3 uSun;uniform vec3 uCamera;uniform vec4 uLife;uniform float uTime;
+uniform float uGlobeRadius;uniform mat4 uGlobeView;
 out vec3 vWorld;out vec3 vNormal;out vec3 vLocal;out vec4 vColor;out vec4 vProps;out vec3 vCam;out float vAO;
 float beatShape(float b){return exp(-fract(b)*9.)+.55*exp(-fract(b-.27)*9.);}
 void main(){mat4 model=mat4(i0,i1,i2,i3);vec3 ap=aPos,an=aNormal;
@@ -218,7 +219,23 @@ if(iProps.y>28.5&&iProps.y<29.5){float h=clamp(aPos.y+.5,0.,1.);float sx=length(
 if(iProps.y>29.5&&iProps.y<30.5){float sp=floor(iProps.w);float ph=fract(iProps.w);float f=fract(uTime*sp*.1+ph);w.y-=f*iProps.z;w.x+=sin(uTime*1.7+ph*40.)*.9*f;w.z+=cos(uTime*1.3+ph*31.)*.9*f;}
 if(iProps.y>31.5&&iProps.y<32.5){float a=uTime*iProps.z;float c=cos(a),s=sin(a);w.xz=vec2(c*w.x+s*w.z,-s*w.x+c*w.z);}
 if(iProps.y>33.5&&iProps.y<34.5){float rr=3.+fract(iProps.w*3.17)*8.;vec2 dir=normalize(model[3].xz+vec2(1e-4));w.xz+=dir*cos(fph)*rr;w.y+=sin(fph)*rr*.85;float a=uTime*iProps.z;float c=cos(a),s=sin(a);w.xz=vec2(c*w.x+s*w.z,-s*w.x+c*w.z);}
-if(uShadow>.5){w.x-=uSun.x/uSun.y*w.y;w.z-=uSun.z/uSun.y*w.y;w.y=.048;}vWorld=w.xyz;vLocal=aPos;vAO=length(aNormal);mat3 n=mat3(model);vNormal=normalize(n*(an/vec3(dot(n[0],n[0]),dot(n[1],n[1]),dot(n[2],n[2]))));vColor=iColor;vProps=iProps;gl_Position=uVP*w;}`;
+if(uShadow>.5){w.x-=uSun.x/uSun.y*w.y;w.z-=uSun.z/uSun.y*w.y;w.y=.048;}vWorld=w.xyz;vLocal=aPos;vAO=length(aNormal);mat3 n=mat3(model);vNormal=normalize(n*(an/vec3(dot(n[0],n[0]),dot(n[1],n[1]),dot(n[2],n[2]))));vColor=iColor;vProps=iProps;
+if(uGlobeRadius>0.){
+ if(iProps.y==40.){
+  vLocal=w.xyz; w=uGlobeView*w; vNormal=mat3(uGlobeView)*vNormal;
+ }else{
+  float R=uGlobeRadius, s=w.x>4.*R?-1.:1.;
+  vec2 t=(w.xz-vec2(s<0.?8.*R:0.,0.))/(2.*R);
+  float k=2./(1.+dot(t,t));
+  vec3 up=vec3(k*t.x,s*(k-1.),s*k*t.y);
+  vec3 right=vec3(1.-k*t.x*t.x,-s*k*t.x,-s*k*t.x*t.y);
+  vec3 back=vec3(-k*t.x*t.y,-s*k*t.y,s*(1.-k*t.y*t.y));
+  w=uGlobeView*vec4(up*(R+w.y),1.);
+  vNormal=mat3(uGlobeView)*mat3(right,up,back)*vNormal;
+ }
+ vWorld=w.xyz;
+}
+gl_Position=uVP*w;}`;
   const noiseGL = `float hash(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 float noise(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);}
 float fbm(vec3 p){return noise(p)*.53+noise(p*2.03)*.27+noise(p*4.13)*.13+noise(p*8.37)*.07;}`;
@@ -315,6 +332,17 @@ if(type>9.5&&type<19.5||type>25.5&&type<26.5){
 if(type>1.5&&type<2.5){vec3 q=normalize(vLocal);float land=fbm(q*4.4+vec3(8.,3.,1.));float detail=fbm(q*30.);col=mix(vec3(.021,.09,.135),vec3(.047,.28,.285),smoothstep(.35,.56,land));col=mix(col,vec3(.3,.47,.33),smoothstep(.535,.57,land));col=mix(col,vec3(.68,.67,.48),smoothstep(.64,.76,land));float clouds=smoothstep(.53,.68,fbm(q*9.+vec3(uTime*.004,0.,0.)));col=mix(col,vec3(.88,.94,.92),clouds*.83);float ice=smoothstep(.83,.98,abs(q.y)+detail*.1);col=mix(col,vec3(.85,.92,.91),ice);float light=.045+nd*1.15;col*=light;float rim=pow(1.-max(dot(N,V),0.),3.);col+=vec3(.15,.45,.64)*rim*(.25+nd);float cities=step(.985,hash(floor(q*450.)))*smoothstep(.52,.61,land)*(1.-smoothstep(.02,.18,nd));col+=vec3(1.,.52,.16)*cities*.7;outColor=vec4(col,alpha);return;}
 if(type>2.5&&type<3.5){float r=length(vLocal.xz);float band=.4+.6*noise(vec3(r*190.,1.,3.));alpha*=band;col*=.65+nd*.45;outColor=vec4(col,alpha);return;}
 if(type>3.5&&type<4.5){float rim=pow(1.-abs(dot(N,V)),3.2);alpha*=rim;outColor=vec4(col*(.4+max(dot(N,L),0.)*.6),alpha);return;}
+if(type==40.){
+ float bed=(vAO-2.)*512., sea=vProps.z;
+ float ripple=noise(vLocal*.074+vec3(uTime*.27,0.,0.));
+ vec3 water=mix(vec3(.055,.23,.32),vec3(.12,.47,.49),smoothstep(sea-50.,sea,bed));
+ water+=.045*ripple;
+ vec3 land=mix(vec3(.61,.57,.38),col,smoothstep(sea+1.,sea+13.,bed));
+ land=mix(land,vec3(.50,.48,.43),smoothstep(75.,160.,bed));
+ land=mix(land,vec3(.83,.86,.78),smoothstep(175.,225.,bed));
+ land*=.87+.20*noise(vLocal*.07);
+ col=mix(water,land,smoothstep(sea-1.,sea+1.,bed));wet=mix(4.,1.,smoothstep(sea,sea+3.,bed));
+}
 if(type>4.5&&type<5.5){float g=fbm(vWorld*.024);col*=.77+g*.42;float grid=pow(1.-abs(sin(vWorld.x*.035)*sin(vWorld.z*.039)),14.);col+=vec3(.01,.024,.014)*grid;}
 if(type>7.5&&type<8.5){float ground=fbm(vWorld*.032);col*=.76+ground*.49;}
 if(type>6.5&&type<7.5){
@@ -1082,7 +1110,14 @@ void main(){vec2 p=uv;vec3 c=texture(uTex,p).rgb;vec3 b=vec3(0);if(uGlow>.5){for
       gl.uniform1f(this.loc(this.sky, 'uAtmosphere'), this.atmosphere);
       gl.uniform1f(this.loc(this.sky, 'uWarp'), this.warp || 0);
       gl.uniform3fv(this.loc(this.sky, 'uSkyOffset'), this.skyOffset);
-      gl.uniform3fv(this.loc(this.sky, 'uSun'), this.sun);
+      const globe = root?.globe;
+      if (globe) globe.setView(c.p);
+      const skyFrame = globe ? M.compose([0,0,0],[0,globe.skyYaw,0]) : this.skyBasis;
+      if (globe) {
+        const m = globe.matrix, [x,y,z] = this.sun;
+        globe.sun = [m[0]*x+m[4]*y+m[8]*z, m[1]*x+m[5]*y+m[9]*z, m[2]*x+m[6]*y+m[10]*z];
+      }
+      gl.uniform3fv(this.loc(this.sky, 'uSun'), globe ? M.transform(skyFrame, globe.sun) : this.sun);
       gl.uniform3fv(this.loc(this.sky, 'uSkyTop'), this.skyTop || [0.1, 0.36, 0.47]);
       gl.uniform3fv(this.loc(this.sky, 'uSkyHorizon'), this.skyHorizon || [0.69, 0.82, 0.73]);
       gl.uniform3fv(this.loc(this.sky, 'uSkyCloud'), this.skyCloud || [0.89, 0.87, 0.7]);
@@ -1091,11 +1126,11 @@ void main(){vec2 p=uv;vec3 c=texture(uTex,p).rgb;vec3 b=vec3(0);if(uGlow>.5){for
       gl.uniformMatrix4fv(
         this.loc(this.sky, 'uRotation'),
         false,
-        this.skyBasis ? M.mm(this.skyBasis, skyRotation) : skyRotation,
+        skyFrame ? M.mm(skyFrame, skyRotation) : skyRotation,
       );
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.enable(gl.DEPTH_TEST);
-      this.drawRoot(root, time, this.surface > 0.5 && this.quality !== 'low' && !this.noShadows);
+      this.drawRoot(root, time, this.surface > 0.5 && this.quality !== 'low' && !this.noShadows && !globe);
       if (overlay) {
         gl.clear(gl.DEPTH_BUFFER_BIT);
         overlay.p = c.p.slice();
@@ -1181,6 +1216,7 @@ void main(){vec2 p=uv;vec3 c=texture(uTex,p).rgb;vec3 b=vec3(0);if(uGlow>.5){for
       if (!root) return;
       const gl = this.gl;
       root.update();
+      const globe = root.globe;
       const groups = {},
         transparent = {},
         shadowGroups = {};
@@ -1201,15 +1237,17 @@ void main(){vec2 p=uv;vec3 c=texture(uTex,p).rgb;vec3 b=vec3(0);if(uGlow>.5){for
           let seen = !g || t === 32 || t === 34 || t === 9 || this.noCull,
             geo = n.geo;
           if (g) {
+            const center = globe ? globe.viewPoint(w[12], w[13], w[14], t === 40) : null;
+            const x = center ? center[0] : w[12], y = center ? center[1] : w[13], z = center ? center[2] : w[14];
             const sx = w[0] * w[0] + w[1] * w[1] + w[2] * w[2],
               sy = w[4] * w[4] + w[5] * w[5] + w[6] * w[6],
               sz = w[8] * w[8] + w[9] * w[9] + w[10] * w[10],
               rr = g.radius * Math.sqrt(Math.max(sx, sy, sz)),
-              r = rr + (t === 30 ? Math.abs(n.detail || 0) : 0) + 1;
+              r = rr * (globe && t !== 40 ? 1.35 : 1) + (t === 30 ? Math.abs(n.detail || 0) : 0) + 1;
             if (!seen) {
               seen = true;
               for (let k = 0; k < 24; k += 4)
-                if (fr[k] * w[12] + fr[k + 1] * w[13] + fr[k + 2] * w[14] + fr[k + 3] < -r) {
+                if (fr[k] * x + fr[k + 1] * y + fr[k + 2] * z + fr[k + 3] < -r) {
                   seen = false;
                   break;
                 }
@@ -1217,9 +1255,7 @@ void main(){vec2 p=uv;vec3 c=texture(uTex,p).rgb;vec3 b=vec3(0);if(uGlow>.5){for
             // far off, the same shape is drawn with fewer facets; it looks the same at that size on screen
             const lod = seen && lodOn && t !== 30 && t !== 32 && t !== 33 && t !== 34 && t !== 9 ? LOD[geo] : null;
             if (lod) {
-              const dx = w[12] - cam[0],
-                dy = w[13] - cam[1],
-                dz = w[14] - cam[2],
+              const dx = x - cam[0], dy = y - cam[1], dz = z - cam[2],
                 px = (rr * pxk) / Math.max(0.5, Math.sqrt(dx * dx + dy * dy + dz * dz));
               for (let k = 0; k < lod.length; k += 2) if (px < lod[k]) geo = lod[k + 1];
             }
@@ -1245,9 +1281,11 @@ void main(){vec2 p=uv;vec3 c=texture(uTex,p).rgb;vec3 b=vec3(0);if(uGlow>.5){for
       };
       visit(root);
       gl.useProgram(this.main);
+      gl.uniform1f(this.loc(this.main, 'uGlobeRadius'), globe?.radius || 0);
+      if (globe) gl.uniformMatrix4fv(this.loc(this.main, 'uGlobeView'), false, globe.matrix);
       gl.uniformMatrix4fv(this.loc(this.main, 'uVP'), false, this.vp);
       gl.uniform3fv(this.loc(this.main, 'uCamera'), this.camera.p);
-      gl.uniform3fv(this.loc(this.main, 'uSun'), this.sun);
+      gl.uniform3fv(this.loc(this.main, 'uSun'), globe?.sun || this.sun);
       gl.uniform3fv(this.loc(this.main, 'uFog'), this.fog);
       gl.uniform1f(this.loc(this.main, 'uFogD'), this.fogD);
       gl.uniform1f(this.loc(this.main, 'uAmbient'), this.ambient);
@@ -1303,7 +1341,7 @@ void main(){vec2 p=uv;vec3 c=texture(uTex,p).rgb;vec3 b=vec3(0);if(uGlow>.5){for
             if (!b.count) continue;
             if (isShadow ? !(shadows && b.shadow && !b.transparent) : b.shadowOnly || trans !== !!b.transparent)
               continue;
-            if (!isShadow && !this.batchSeen(b)) continue;
+            if (!isShadow && !globe && !this.batchSeen(b)) continue;
             this.drawBatch(b);
           }
       }
@@ -7557,7 +7595,6 @@ void main(){vec2 p=uv;vec3 c=texture(uTex,p).rgb;vec3 b=vec3(0);if(uGlow>.5){for
       this.pitch = M.clamp(this.pitch - dy, -1.35, 1.35);
       this.yaw += (input.keys.has('ArrowLeft') ? dt : 0) - (input.keys.has('ArrowRight') ? dt : 0);
       const a = input.axes(),
-        f = M.dir(this.yaw, this.pitch),
         flat = M.dir(this.yaw, 0),
         right = M.right(this.yaw);
       /* ---------- flight: W A S D across the ground, Space and C for height; looking about never moves the ship ---------- */
@@ -7585,7 +7622,10 @@ void main(){vec2 p=uv;vec3 c=texture(uTex,p).rgb;vec3 b=vec3(0);if(uGlow>.5){for
       this.velocity[0] += (hx * top - this.velocity[0]) * eH;
       this.velocity[2] += (hz * top - this.velocity[2]) * eH;
       this.velocity[1] += (a.y * climb - this.velocity[1]) * eV;
-      this.p = M.add(this.p, M.mul(this.velocity, dt));
+      const globe = this.planet.globe;
+      if (globe) globe.move(this, dt);
+      else this.p = M.add(this.p, M.mul(this.velocity, dt));
+      const f = M.dir(this.yaw, this.pitch);
       const hover = this.planet.config?.hover ?? 3.6;
       let ground = this.floorAt(this.p);
       if (this.p[1] < ground + hover) {
@@ -7593,13 +7633,13 @@ void main(){vec2 p=uv;vec3 c=texture(uTex,p).rgb;vec3 b=vec3(0);if(uGlow>.5){for
         this.p[1] = ground + hover;
         this.velocity[1] = Math.max(0, this.velocity[1] * -0.15);
       }
-      const ceiling = this.planet.config?.ceiling ?? 420;
+      const ceiling = (this.planet.config?.ceiling ?? 420) + (globe ? ground : 0);
       if (this.p[1] > ceiling) {
         this.p[1] = ceiling;
         this.velocity[1] = Math.min(0, this.velocity[1]);
       }
       const edge = this.planet.edge || 1390;
-      if (Math.hypot(this.p[0], this.p[2]) > edge) {
+      if (!globe && Math.hypot(this.p[0], this.p[2]) > edge) {
         const ang = Math.atan2(this.p[0], this.p[2]);
         this.p[0] = Math.sin(ang) * (edge - 10);
         this.p[2] = Math.cos(ang) * (edge - 10);
@@ -8542,9 +8582,10 @@ void main(){vec2 p=uv;vec3 c=texture(uTex,p).rgb;vec3 b=vec3(0);if(uGlow>.5){for
               pal: pc,
             });
           }
-        } else if (t.startsWith('z.f.') || t.startsWith('z.g.')) {
+        } else if (t.startsWith('z.f.') || t.startsWith('z.g.') ||
+          (this.s.config.globeRadius && (t.startsWith('z.h.') || t.startsWith('z.j.')))) {
           const body = t.slice(4),
-            torn = t[2] === 'g';
+            torn = t[2] === 'g' || t[2] === 'j';
           for (let i = 0; i + 9 <= body.length; i += 9) {
             const q = k => B36.indexOf(body[i + k]);
             let bad = false;
@@ -8554,7 +8595,7 @@ void main(){vec2 p=uv;vec3 c=texture(uTex,p).rgb;vec3 b=vec3(0);if(uGlow>.5){for
               zq = (q(3) * 36 + q(4)) * 36 + q(5),
               tc = q(6);
             st.corpses.push({
-              x: xq / 4 - 5832,
+              x: xq / 4 - 5832 + ('hj'.includes(t[2]) ? 8*this.s.config.globeRadius : 0),
               z: zq / 4 - 5832,
               type: torn ? 'shred' : TYPES[Math.floor(tc / 6)] || 'fling',
               size: torn ? Math.min(5, tc) : tc % 6,
@@ -8959,7 +9000,7 @@ void main(){vec2 p=uv;vec3 c=texture(uTex,p).rgb;vec3 b=vec3(0);if(uGlow>.5){for
       }
       const R = Math.hypot(r.p[0], r.p[2]),
         lim = (this.spec?.maxR || 600) + 15;
-      if (R > lim) {
+      if (!this.s.globe && R > lim) {
         r.p[0] *= lim / R;
         r.p[2] *= lim / R;
       }
@@ -10454,7 +10495,7 @@ void main(){vec2 p=uv;vec3 c=texture(uTex,p).rgb;vec3 b=vec3(0);if(uGlow>.5){for
       }
       // bodies within 808 m of the middle keep the old two-character places; the wider worlds put the rest in "z.f." with three.
       // Bodies torn apart by the craft's shockwave go in "z.s." (near) and "z.g." (far): the type digit there is the size alone.
-      const chunks = { 'z.c.': '', 'z.f.': '', 'z.s.': '', 'z.g.': '' },
+      const chunks = { 'z.c.': '', 'z.f.': '', 'z.s.': '', 'z.g.': '', 'z.h.': '', 'z.j.': '' },
         add = (key, part, len) => {
           chunks[key] += part;
           if (chunks[key].length >= len) {
@@ -10472,7 +10513,12 @@ void main(){vec2 p=uv;vec3 c=texture(uTex,p).rgb;vec3 b=vec3(0);if(uGlow>.5){for
           const xq = M.clamp(Math.round((c.x + 810) / 1.25), 0, 1295),
             zq = M.clamp(Math.round((c.z + 810) / 1.25), 0, 1295);
           add(torn ? 'z.s.' : 'z.c.', enc2(xq) + enc2(zq) + tail, 56);
-        } else add(torn ? 'z.g.' : 'z.f.', enc3(M.clamp(Math.round((c.x + 5832) * 4), 0, 46655)) + enc3(M.clamp(Math.round((c.z + 5832) * 4), 0, 46655)) + tail, 54);
+        } else {
+          const rear = this.s.globe?.signAt(c.x) < 0;
+          const x = c.x - (rear ? 8*this.s.globe.radius : 0);
+          const key = rear ? (torn ? 'z.j.' : 'z.h.') : (torn ? 'z.g.' : 'z.f.');
+          add(key, enc3(M.clamp(Math.round((x + 5832) * 4), 0, 46655)) + enc3(M.clamp(Math.round((c.z + 5832) * 4), 0, 46655)) + tail, 54);
+        }
       }
       for (const key in chunks) if (chunks[key]) out.push(key + chunks[key]);
       return out;
@@ -11291,7 +11337,7 @@ void main(){vec2 p=uv;vec3 c=texture(uTex,p).rgb;vec3 b=vec3(0);if(uGlow>.5){for
           hi = -Infinity;
         for (let j = 0; j < 9; j++) {
           const b = (j / 9) * Math.PI * 2,
-            h = this.height(x + Math.sin(b) * spread, z + Math.cos(b) * spread);
+            h = (this.siteHeight || this.height).call(this, x + Math.sin(b) * spread, z + Math.cos(b) * spread);
           lo = Math.min(lo, h);
           hi = Math.max(hi, h);
         }

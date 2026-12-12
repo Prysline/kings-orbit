@@ -279,7 +279,7 @@ body.touch #flightActions #recoverAction{position:fixed;top:auto;right:calc(env(
     var b = document.getElementById('buildNo');
     if (b) b.textContent = K.BUILD || '';
     var v = encodeURIComponent(K.BUILD || String(Date.now()));
-    var files = ['core.js'];
+    var files = ['core.js', 'globe.js'];
     for (var id in K.SurfaceFiles) files.push(K.SurfaceFiles[id]);
     files.push('main.js');
     files.forEach(function (f) { load(f + '?v=' + v, f); });

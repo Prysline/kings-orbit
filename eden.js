@@ -4,10 +4,13 @@
 (function (K) {
   'use strict';
   const { M, mesh, group } = K;
-  const GREEN = '#477763',
-    IVORY = '#cdd8bb',
+  const IVORY = '#cdd8bb',
     GOLD = '#bca05b',
     DARK = '#394e46';
+  // A new Eden site has its own durable ID, local buildings and households.
+  const SETTLEMENTS = [
+    { id: 'tidewatch', name: '물때 마을', x: 0, z: 3550, altitude: 10, firstSlot: 101, lastSlot: 108 },
+  ];
   // 에덴인: long ears, big dark eyes, robes dyed in strong colors.
   K.defineSpecies('eden', {
     name: '에덴인',
@@ -73,7 +76,7 @@
     constructor(game, def) {
       super(game, def, {
         seed: 20260817,
-        edge: 2600,
+        globeRadius: 2100,
         rulerName: '태양왕 아우렐',
         areaLabel: 'EDEN / 01 · SURFACE',
         regionName: '태양왕의 정원',
@@ -87,9 +90,69 @@
         spawn: { p: [0, 12, 175], yaw: 0, pitch: -0.055 },
         rulerBreak: ['왕좌 붕괴', '왕의 머리를 바라보고 Q로 견인하세요.'],
       });
+      this.discoveries = new Set(Array.isArray(this.state.discoveries) ? this.state.discoveries : []);
+      this.settlements = SETTLEMENTS.map(site => ({
+        ...site,
+        normal: K.SurfaceGlobe.normal(this.config.globeRadius, site.x, site.z),
+      }));
       this.initialize();
+      for (const site of this.settlements) this.addSettlement(site);
+      // IDs follow the original deterministic village generator and its v0-0 … v6-0 spires.
+      const names = [
+        '여울 마을',
+        '달그늘 마을',
+        '흰돌 마을',
+        '솔바람 마을',
+        '해오름 마을',
+        '금빛고개 마을',
+        '고요숲 마을',
+      ];
+      this.sites = this.villages.map(({ x, z }, i) => ({
+        id: 'v' + i,
+        name: names[i],
+        normal: this.globe.frame(x, z).up,
+      }));
+      this.sites.push(...this.settlements);
+      this.siteThreshold = Math.cos(115 / this.globe.radius);
     }
-    height(x, z) {
+    addSettlement(site) {
+      // Build after the original seeded city and crowd. No extra residents or occupied
+      // capacity enter the saved planetary census. Only these local households move.
+      for (let i = 0; i < 7; i++) {
+        const angle = (2 * Math.PI * i) / 7;
+        const x = site.x + 65 * Math.sin(angle),
+          z = site.z + 65 * Math.cos(angle);
+        const b = this.home(
+          site.id + '-' + i,
+          [x, this.height(x, z), z],
+          i === 0 ? 11 : 14,
+          i === 0 ? 35 : 13,
+          i === 0 ? 'spire' : 'home',
+        );
+        b.cap = 0;
+        b.occ = 0;
+      }
+      this.residents.buildGrid();
+      for (const r of this.residents.list) {
+        const slot = Number(r.sourceSlot);
+        if (r.child || !Number.isInteger(slot) || slot < site.firstSlot || slot > site.lastSlot) continue;
+        const angle = ((slot - site.firstSlot) * 2 * Math.PI) / (site.lastSlot - site.firstSlot + 1);
+        const x = site.x + 27 * Math.sin(angle),
+          z = site.z + 27 * Math.cos(angle);
+        for (const [i, person] of [r, r.kid].entries()) {
+          if (!person) continue;
+          person.home = [x + i * 1.5, z];
+          person.p = [person.home[0], this.height(person.home[0], z), z];
+          person.node.p = person.p.slice();
+          person.tx = person.p[0];
+          person.tz = z;
+          person.noticeAt = 0;
+          person.moving = false;
+        }
+      }
+    }
+    // Original height field is also the site-selection contract for legacy village and resident IDs.
+    siteHeight(x, z) {
       const r = Math.hypot(x, z),
         blend = M.smooth(290, 620, r);
       const ridge =
@@ -99,9 +162,32 @@
         ) * 165;
       return (Math.sin(x * 0.007) * Math.cos(z * 0.005) * 36 + Math.sin(x * 0.018 + z * 0.005) * 12 + ridge) * blend;
     }
+    elevation(n) {
+      // Continental-scale features depend only on unit XYZ, including the join between maps.
+      const [x, y, z] = n;
+      const continent =
+        0.58 * Math.sin(3 * x + 1.1 * z) + 0.5 * Math.cos(4 * z - 1.8 * y) + 0.27 * Math.sin(7 * y + 3 * z);
+      const fold = Math.sin(3.8 * z + 2.1 * x + 0.65 * Math.sin(4 * y));
+      const ridge = 190 * Math.exp(-22 * fold * fold) * M.smooth(-0.18, 0.5, continent);
+      const mainland = 82 * continent - 22 + ridge + 12 * Math.sin(14 * x + 4 * z) * Math.cos(11 * y - 7 * z);
+      let relief = mainland;
+      for (const site of this.settlements) {
+        const shore = this.config.globeRadius * M.dist(n, site.normal);
+        if (shore < 245) relief = M.lerp(site.altitude, relief, M.smooth(75, 245, shore));
+      }
+      if (y < 0.3) return relief;
+      const k = (2 * this.config.globeRadius) / (1 + y),
+        hx = x * k,
+        hz = z * k;
+      return M.lerp(this.siteHeight(hx, hz), relief, M.smooth(1650, 2450, Math.hypot(hx, hz)));
+    }
+    height(x, z) {
+      return this.globe.floor(K.SurfaceGlobe.normal(this.globe.radius, x, z));
+    }
     makeTerrain() {
-      this.terrain(GREEN, 6200, 200, 5);
-      mesh(this.root, 'disc', [-460, -0.3, -130], [430, 0.2, 1600], '#427879', { alpha: 0.84 });
+      this.globe = new K.SurfaceGlobe(this, this.config.globeRadius, (n) => this.elevation(n));
+      this.root.globe = this.globe;
+      // The moons belong to the sky over the capital; they are outside the terrain mesh.
       for (let i = 0; i < 3; i++) {
         const a = -0.7 + i * 0.23;
         const p = [Math.sin(a) * 1200, 340 + i * 110, -900 - i * 190];
@@ -333,7 +419,32 @@
       if (this.stats.buildings === 1)
         this.game.ui.toast('붙잡아 뜯어낼 수도 있습니다.', 'Q로 견인한 뒤 뒤로 비행하세요. F는 근접 충격파입니다.', 5);
     }
+    snapshot() {
+      super.snapshot();
+      if (!this.disposed) this.game.save.data.planetStates[this.id].discoveries = [...this.discoveries];
+    }
     updateWorld() {
+      const p = this.vehicle.p,
+        normal = K.SurfaceGlobe.normal(this.globe.radius, p[0], p[2]);
+      const site = this.sites.find(s => M.dot(normal, s.normal) > this.siteThreshold);
+      // A mission may instead descend on a selected village. Use the actual mission spawn.
+      this.landingNormal ||= K.SurfaceGlobe.normal(this.globe.radius, this.spawn.p[0], this.spawn.p[2]);
+      const fromLanding = this.globe.distance(normal, this.landingNormal);
+      if (fromLanding > 600) this.awayFromLanding = true;
+      else if (this.awayFromLanding && fromLanding < 80) {
+        this.awayFromLanding = false;
+        this.game.ui.toast('착륙 지점 복귀', '이번 출격을 시작한 곳입니다.');
+      }
+      const bed = this.elevation(normal);
+      if (site) this.regionName = site.name;
+      else if (normal[1] > 0.985) this.regionName = this.ruler.captured ? this.afterLabel : '태양왕의 정원';
+      else if (bed < this.globe.seaLevel) this.regionName = '에덴 대양';
+      else this.regionName = bed > 90 ? '에덴 산맥' : '에덴 고원';
+      this.game.ui.setArea(this.areaLabel, this.regionName);
+      if (site && !this.discoveries.has(site.id)) {
+        this.discoveries.add(site.id);
+        this.game.ui.toast('거주지 발견 · ' + site.name, '에덴 지표 탐사 기록에 추가했습니다.');
+      }
       if (this.ruler.alive && this.ruler.hp > 0) this.ruler.halo.r[2] = Math.sin(this.time * 0.15) * 0.025;
     }
   }
